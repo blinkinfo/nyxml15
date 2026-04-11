@@ -209,14 +209,23 @@ def build_features(
     # -----------------------------------------------------------------------
     # Funding features
     # -----------------------------------------------------------------------
-    funding["funding_zscore"] = (
-        funding["funding_rate"] - funding["funding_rate"].rolling(24, min_periods=2).mean()
-    ) / funding["funding_rate"].rolling(24, min_periods=2).std()
-    funding.loc[funding["funding_rate"].rolling(24, min_periods=2).std() == 0, "funding_zscore"] = np.nan
+    if funding.empty:
+        df15["funding_rate"] = 0.0
+        df15["funding_zscore"] = 0.0
+    else:
+        funding_mean_24 = funding["funding_rate"].rolling(24, min_periods=24).mean()
+        funding_std_24 = funding["funding_rate"].rolling(24, min_periods=24).std()
+        funding["funding_zscore"] = (funding["funding_rate"] - funding_mean_24) / funding_std_24
+        funding.loc[funding_std_24 == 0, "funding_zscore"] = np.nan
 
-    rf = _asof_backward(ts_n1, funding, ["funding_rate", "funding_zscore"])
-    df15["funding_rate"] = rf["funding_rate"].values
-    df15["funding_zscore"] = rf["funding_zscore"].values
+        rf = _asof_backward(ts_n1, funding, ["funding_rate", "funding_zscore"])
+        df15["funding_rate"] = rf["funding_rate"].values
+        df15["funding_zscore"] = rf["funding_zscore"].values
+        # Funding is a low-frequency context input (8h) and historical coverage may
+        # start later than the primary candle history. Treat missing funding context
+        # as neutral rather than dropping otherwise valid training rows.
+        df15["funding_rate"] = df15["funding_rate"].fillna(0.0)
+        df15["funding_zscore"] = df15["funding_zscore"].fillna(0.0)
 
     # -----------------------------------------------------------------------
     # CVD features — merge on exact timestamp then shift(1)
@@ -443,12 +452,14 @@ def build_live_features(
         if len(buf) >= 2:
             mean24 = np.mean(buf)
             std24 = np.std(buf)
-            funding_zscore = (fr - mean24) / std24 if std24 > 0 else np.nan
+            funding_zscore = (fr - mean24) / std24 if std24 > 0 else 0.0
         else:
-            funding_zscore = np.nan
+            funding_zscore = 0.0
     else:
-        fr = np.nan
-        funding_zscore = np.nan
+        # Match training behavior: missing funding context is treated as neutral
+        # rather than invalidating an otherwise usable feature row.
+        fr = 0.0
+        funding_zscore = 0.0
 
     # CVD features
     if len(cvd) >= 14 and "buy_vol" in cvd.columns:

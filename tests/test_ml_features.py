@@ -4,7 +4,7 @@ import pandas as pd
 import sys
 sys.path.insert(0, '/home/nebula/nyxml15')
 
-from ml.features import compute_atr14, FEATURE_COLS
+from ml.features import compute_atr14, FEATURE_COLS, build_features, build_live_features
 import config as cfg
 
 
@@ -192,3 +192,43 @@ def test_volume_ratio_n1_excludes_self_from_mean():
     assert abs(train_ratio_last - live_ratio) < 1e-10, (
         f"Train/live volume_ratio_n1 mismatch: train={train_ratio_last:.8f} live={live_ratio:.8f}"
     )
+
+
+def test_sparse_funding_is_neutral_in_training_and_live():
+    df15 = make_ohlcv(400, seed=1)
+    df1h = make_ohlcv(120, seed=2)
+    df1h['timestamp'] = pd.date_range('2025-01-01', periods=len(df1h), freq='1h', tz='UTC')
+    df4h = make_ohlcv(80, seed=3)
+    df4h['timestamp'] = pd.date_range('2025-01-01', periods=len(df4h), freq='4h', tz='UTC')
+
+    funding = pd.DataFrame({
+        'timestamp': pd.to_datetime([
+            '2025-01-20 00:00:00+00:00',
+            '2025-01-20 08:00:00+00:00',
+        ]),
+        'funding_rate': [0.0001, -0.0002],
+    })
+
+    cvd = df15[['timestamp', 'high', 'low', 'close', 'volume']].copy()
+    cvd['buy_vol'] = cvd['volume'] * 0.55
+    cvd['sell_vol'] = cvd['volume'] * 0.45
+
+    train_out = build_features(df15, df1h, df4h, funding, cvd)
+    assert not train_out.empty
+    assert train_out[FEATURE_COLS].notna().all().all()
+
+    live_row = build_live_features(
+        df15_live=df15,
+        df1h_live=df1h,
+        df4h_live=df4h,
+        funding_rate_float=None,
+        funding_buffer=[],
+        cvd_live=cvd,
+    )
+    assert live_row is not None, 'live row should remain usable with missing funding context'
+    assert not np.isnan(live_row).any()
+
+    funding_rate_idx = FEATURE_COLS.index('funding_rate')
+    funding_zscore_idx = FEATURE_COLS.index('funding_zscore')
+    assert live_row[0, funding_rate_idx] == 0.0
+    assert live_row[0, funding_zscore_idx] == 0.0

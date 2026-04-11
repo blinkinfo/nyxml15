@@ -120,32 +120,60 @@ def fetch_4h(start_ms: int, end_ms: int) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 def fetch_funding(start_ms: int, end_ms: int) -> pd.DataFrame:
-    """Fetch BTC/USDT:USDT funding rate history from MEXC."""
+    """Fetch BTC/USDT:USDT funding rate history from MEXC.
+
+    Important: MEXC funding is 8-hourly, so a 100-record page only covers about
+    33 days. Some venues return partial pages even when older history exists, so
+    we must paginate by advancing the cursor until we actually cover the
+    requested end of the time range rather than assuming len(batch) < limit
+    means end-of-history.
+    """
     exchange = ccxt.mexc({"options": {"defaultType": "swap"}})
     exchange.load_markets()
 
     records = []
     since = start_ms
+    limit = 100
+    stagnant_pages = 0
+
     while since < end_ms:
         try:
-            batch = exchange.fetch_funding_rate_history("BTC/USDT:USDT", since=since, limit=100)
+            batch = exchange.fetch_funding_rate_history("BTC/USDT:USDT", since=since, limit=limit)
         except Exception as e:
             log.warning("fetch_funding_rate_history error since=%d: %s", since, e)
             break
         if not batch:
             break
+
+        page_rows = 0
+        page_max_ts = None
         for r in batch:
             ts = r.get("timestamp")
             rate = r.get("fundingRate")
-            if ts is not None and rate is not None and ts < end_ms:
+            if ts is None or rate is None:
+                continue
+            page_max_ts = ts if page_max_ts is None else max(page_max_ts, ts)
+            if ts < end_ms:
                 records.append({
                     "timestamp": pd.Timestamp(ts, unit="ms", tz="UTC"),
                     "funding_rate": float(rate),
                 })
-        last_ts = batch[-1].get("timestamp", 0)
-        if last_ts >= end_ms or len(batch) < 100:
+                page_rows += 1
+
+        if page_max_ts is None:
             break
-        since = last_ts + 1
+        if page_max_ts >= end_ms:
+            break
+
+        next_since = page_max_ts + 1
+        if next_since <= since:
+            stagnant_pages += 1
+            if stagnant_pages >= 2:
+                log.warning("fetch_funding: pagination stalled at since=%d", since)
+                break
+        else:
+            stagnant_pages = 0
+        since = next_since
         time.sleep(0.1)
 
     if not records:
@@ -153,6 +181,9 @@ def fetch_funding(start_ms: int, end_ms: int) -> pd.DataFrame:
 
     df = pd.DataFrame(records)
     df = df.drop_duplicates(subset=["timestamp"]).sort_values("timestamp").reset_index(drop=True)
+    start_dt = pd.Timestamp(start_ms, unit="ms", tz="UTC")
+    end_dt = pd.Timestamp(end_ms, unit="ms", tz="UTC")
+    df = df[(df["timestamp"] >= start_dt) & (df["timestamp"] < end_dt)].reset_index(drop=True)
     return df
 
 
@@ -283,6 +314,20 @@ def fetch_all(months: int = 12) -> dict:
     print(f"  Fetching funding rate history...")
     funding = fetch_funding(start_ms, end_ms)
     print(f"  -> {len(funding)} funding records")
+    requested_span_ms = max(end_ms - start_ms, 1)
+    if funding.empty:
+        funding_coverage_ratio = 0.0
+    else:
+        funding_span_ms = int((funding["timestamp"].iloc[-1] - funding["timestamp"].iloc[0]).total_seconds() * 1000)
+        funding_coverage_ratio = funding_span_ms / requested_span_ms
+    funding_coverage_insufficient = funding_coverage_ratio < 0.5
+    if funding_coverage_insufficient:
+        log.warning(
+            "fetch_all: funding coverage is shallow for requested range "
+            "(records=%d, coverage_ratio=%.3f); treating funding as unavailable for training",
+            len(funding), funding_coverage_ratio,
+        )
+        funding = pd.DataFrame(columns=["timestamp", "funding_rate"])
 
     print(f"  Fetching CVD data...")
     cvd = fetch_cvd(start_ms, end_ms)
