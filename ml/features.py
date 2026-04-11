@@ -378,15 +378,15 @@ def build_live_features(
                     # volume_ratio_1h: matches training — rolling(20, min_periods=2).mean()
                     vol15_rolling_mean = df15["volume"].rolling(20, min_periods=2).mean()
                     vol15_mean_val = vol15_rolling_mean.iloc[idx15]
-                    vol_ratio_15m = df15["volume"].iloc[idx15] / vol15_mean_val if pd.notna(vol15_mean_val) and vol15_mean_val > 0 else np.nan
+                    vol_ratio_1h = df15["volume"].iloc[idx15] / vol15_mean_val if pd.notna(vol15_mean_val) and vol15_mean_val > 0 else np.nan
                 else:
-                    body_ratio_1h = dir_1h = vol_ratio_15m = np.nan
+                    body_ratio_1h = dir_1h = vol_ratio_1h = np.nan
             else:
-                body_ratio_1h = dir_1h = vol_ratio_15m = np.nan
+                body_ratio_1h = dir_1h = vol_ratio_1h = np.nan
         else:
-            body_ratio_1h = dir_1h = vol_ratio_15m = np.nan
+            body_ratio_1h = dir_1h = vol_ratio_1h = np.nan
     else:
-        body_ratio_1h = dir_1h = vol_ratio_15m = np.nan
+        body_ratio_1h = dir_1h = vol_ratio_1h = np.nan
 
     # 1h features
     if len(df1h) >= 14:
@@ -404,16 +404,14 @@ def build_live_features(
                 if pd.notna(atr1h_val) and atr1h_val > 0:
                     body_ratio_1h = (df1h["close"].iloc[idx1h] - df1h["open"].iloc[idx1h]) / atr1h_val
                     dir_1h = np.sign(df1h["close"].iloc[idx1h] - df1h["open"].iloc[idx1h])
-                    ema9 = df1h["close"].ewm(span=9, adjust=False).mean()
-                    ema9_slope_4h = (ema9.iloc[idx1h] - ema9.iloc[idx1h - 1]) / atr1h_val if idx1h > 0 else np.nan
                 else:
-                    body_ratio_1h = dir_1h = ema9_slope_4h = np.nan
+                    body_ratio_1h = dir_1h = np.nan
             else:
-                body_ratio_1h = dir_1h = ema9_slope_4h = np.nan
+                body_ratio_1h = dir_1h = np.nan
         else:
-            body_ratio_1h = dir_1h = ema9_slope_4h = np.nan
+            body_ratio_1h = dir_1h = np.nan
     else:
-        body_ratio_1h = dir_1h = ema9_slope_4h = np.nan
+        body_ratio_1h = dir_1h = np.nan
 
     # 4h features
     if len(df4h) >= 14:
@@ -522,7 +520,7 @@ def build_live_features(
         upper_wick_n1, upper_wick_n2,
         lower_wick_n1, lower_wick_n2,
         vol_ratio_n1, vol_ratio_n2,
-        body_ratio_1h, dir_1h, vol_ratio_15m,
+        body_ratio_1h, dir_1h, vol_ratio_1h,
         body_ratio_4h, dir_4h, ema9_slope_4h,
         fr, funding_zscore,
         delta_ratio, cvd_delta, cvd_5, cvd_20, cvd_trend,

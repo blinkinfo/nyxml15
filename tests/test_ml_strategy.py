@@ -1,6 +1,6 @@
 import pytest
 import sys
-sys.path.insert(0, '/home/nebula/nyxtest4')
+sys.path.insert(0, '/home/nebula/nyxml15')
 
 from ml.features import FEATURE_COLS
 
@@ -29,7 +29,7 @@ def test_skip_signal_schema():
         'slot_n1_start_str': '09:00',
         'slot_n1_end_str': '09:05',
         'slot_n1_ts': 1735722000,
-        'slot_n1_slug': 'btc-updown-5m-1735722000',
+        'slot_n1_slug': 'btc-updown-15m-1735722000',
     }
     for key in REQUIRED_SKIP_KEYS:
         assert key in skip_signal, f"Missing key: {key}"
@@ -49,7 +49,7 @@ def test_trade_signal_schema():
         'slot_n1_start_str': '09:00',
         'slot_n1_end_str': '09:05',
         'slot_n1_ts': 1735722000,
-        'slot_n1_slug': 'btc-updown-5m-1735722000',
+        'slot_n1_slug': 'btc-updown-15m-1735722000',
     }
     for key in REQUIRED_TRADE_KEYS:
         assert key in trade_signal, f"Missing key: {key}"
