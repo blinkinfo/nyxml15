@@ -82,7 +82,7 @@ def sweep_threshold(
 
     Returns:
       (best_threshold, best_wr, trades_per_day)
-      trades_per_day = trades / (len(probs) * 5 / 1440)
+      trades_per_day = trades / (len(probs) * 15 / 1440)
     """
     periods_per_day = 96  # 1440 / 15 — 15m candles
 
@@ -175,7 +175,7 @@ def evaluate_at_threshold(
     y_sel = y_true[mask]
 
     wr = float(y_sel.mean())
-    trades_per_day = trades / (len(probs) * 5 / 1440)
+    trades_per_day = trades / (len(probs) * 15 / 1440)
 
     try:
         precision = float(precision_score(y_true, y_pred, zero_division=0))

@@ -2,7 +2,7 @@ import pytest
 import numpy as np
 import pandas as pd
 import sys
-sys.path.insert(0, '/home/nebula/nyxtest4')
+sys.path.insert(0, '/home/nebula/nyxml15')
 
 from ml.features import compute_atr14, FEATURE_COLS
 import config as cfg
@@ -15,7 +15,7 @@ def make_ohlcv(n=100, seed=42):
     high = np.maximum(close, open_) + rng.uniform(0, 100, n)
     low = np.minimum(close, open_) - rng.uniform(0, 100, n)
     vol = rng.uniform(10, 100, n)
-    ts = pd.date_range('2025-01-01', periods=n, freq='5min', tz='UTC')
+    ts = pd.date_range('2025-01-01', periods=n, freq='15min', tz='UTC')
     return pd.DataFrame({'timestamp': ts, 'open': open_, 'high': high, 'low': low, 'close': close, 'volume': vol})
 
 
@@ -27,8 +27,8 @@ def test_feature_order():
     expected = ['body_ratio_n1', 'body_ratio_n2', 'body_ratio_n3',
                 'upper_wick_n1', 'upper_wick_n2', 'lower_wick_n1', 'lower_wick_n2',
                 'volume_ratio_n1', 'volume_ratio_n2',
-                'body_ratio_15m', 'dir_15m', 'volume_ratio_15m',
-                'body_ratio_1h', 'dir_1h', 'ema9_slope_1h',
+                'body_ratio_1h', 'dir_1h', 'volume_ratio_1h',
+                'body_ratio_4h', 'dir_4h', 'ema9_slope_4h',
                 'funding_rate', 'funding_zscore',
                 'delta_ratio', 'cvd_delta', 'cvd_5', 'cvd_20', 'cvd_trend',
                 'hour_utc', 'dow', 'atr_percentile_24h', 'vol_regime']
@@ -94,7 +94,7 @@ def test_asof_backward_vectorized_matches_searchsorted():
     the previous searchsorted row-loop implementation for all call sites:
     15m merge, 1h merge, funding merge, and CVD merge."""
     import sys
-    sys.path.insert(0, '/home/nebula/nyxtest4')
+    sys.path.insert(0, '/home/nebula/nyxml15')
     from ml.features import _asof_backward
 
     rng = np.random.default_rng(0)
@@ -110,7 +110,7 @@ def test_asof_backward_vectorized_matches_searchsorted():
     })
 
     # Build left timestamps — denser than right, some before first right row (should give NaN)
-    left_ts = pd.date_range('2024-12-31 23:00', periods=n_left, freq='5min', tz='UTC')
+    left_ts = pd.date_range('2024-12-31 23:00', periods=n_left, freq='15min', tz='UTC')
     left_series = pd.Series(left_ts)
 
     # Run the vectorized implementation
@@ -158,7 +158,7 @@ def test_asof_backward_nat_handling():
     })
 
     # Simulate shift(1): first element is NaT, rest are valid timestamps.
-    valid_ts = pd.date_range('2025-01-01 00:05', periods=9, freq='5min', tz='UTC')
+    valid_ts = pd.date_range('2025-01-01 00:05', periods=9, freq='15min', tz='UTC')
     left_with_nat = pd.Series([pd.NaT] + list(valid_ts), dtype='datetime64[ns, UTC]')
 
     # Must not raise — NaT rows should silently become NaN in output.

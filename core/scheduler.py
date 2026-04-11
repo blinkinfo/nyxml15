@@ -144,7 +144,7 @@ async def _resolve_and_notify(signal_id: int, slug: str, side: str, entry_price:
 async def _reconcile_pending() -> None:
     """Retry resolution for all slots in the persistent pending queue.
 
-    Called every 5 minutes by the scheduler. Tries check_resolution() once
+    Called every 15 minutes by the scheduler. Tries check_resolution() once
     per pending slot. Resolved slots are removed from the queue and reported
     to Telegram. Unresolved slots remain for the next cycle.
     """
@@ -735,7 +735,7 @@ def start_scheduler(tg_app, poly_client) -> AsyncIOScheduler:
         id="reconcile_pending",
         replace_existing=True,
     )
-    log.info("Reconciler job scheduled (every 5 minutes).")
+    log.info("Reconciler job scheduled (every 15 minutes).")
 
     # Auto-redeem: scan for redeemable positions on a configurable interval
     redeem_interval = cfg.AUTO_REDEEM_INTERVAL_MINUTES

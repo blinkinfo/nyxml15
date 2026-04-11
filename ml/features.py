@@ -115,20 +115,20 @@ def build_features(
 
     # Work on copies with clean RangeIndex
     df15 = df15.copy().reset_index(drop=True)
-    df15 = df15.copy().reset_index(drop=True)
     df1h = df1h.copy().reset_index(drop=True)
+    df4h = df4h.copy().reset_index(drop=True)
     funding = funding.copy().reset_index(drop=True)
     cvd = cvd.copy().reset_index(drop=True)
 
     # Sort ascending (should already be sorted, but be safe)
     df15 = df15.sort_values("timestamp").reset_index(drop=True)
-    df15 = df15.sort_values("timestamp").reset_index(drop=True)
     df1h = df1h.sort_values("timestamp").reset_index(drop=True)
+    df4h = df4h.sort_values("timestamp").reset_index(drop=True)
     funding = funding.sort_values("timestamp").reset_index(drop=True)
     cvd = cvd.sort_values("timestamp").reset_index(drop=True)
 
     # Normalize all timestamps to ms UTC for consistent merging
-    for df in [df15, df15, df1h, funding, cvd]:
+    for df in [df15, df1h, df4h, funding, cvd]:
         df["timestamp"] = df["timestamp"].astype("datetime64[ms, UTC]")
 
     # -----------------------------------------------------------------------
@@ -187,13 +187,24 @@ def build_features(
     atr1h = compute_atr14(df1h)
     df1h["body_ratio_1h"] = (df1h["close"] - df1h["open"]) / atr1h
     df1h["dir_1h"] = np.sign(df1h["close"] - df1h["open"])
-    ema9 = df1h["close"].ewm(span=9, adjust=False).mean()
-    df1h["ema9_slope_4h"] = (ema9 - ema9.shift(1)) / atr1h
 
-    r1h = _asof_backward(ts_n1, df1h, ["body_ratio_1h", "dir_1h", "ema9_slope_4h"])
+    r1h = _asof_backward(ts_n1, df1h, ["body_ratio_1h", "dir_1h"])
     df15["body_ratio_1h"] = r1h["body_ratio_1h"].values
     df15["dir_1h"] = r1h["dir_1h"].values
-    df15["ema9_slope_4h"] = r1h["ema9_slope_4h"].values
+
+    # -----------------------------------------------------------------------
+    # 4h features — merge_asof backward on ts_n1
+    # -----------------------------------------------------------------------
+    atr4h = compute_atr14(df4h)
+    df4h["body_ratio_4h"] = (df4h["close"] - df4h["open"]) / atr4h
+    df4h["dir_4h"] = np.sign(df4h["close"] - df4h["open"])
+    ema9_4h = df4h["close"].ewm(span=9, adjust=False).mean()
+    df4h["ema9_slope_4h"] = (ema9_4h - ema9_4h.shift(1)) / atr4h
+
+    r4h = _asof_backward(ts_n1, df4h, ["body_ratio_4h", "dir_4h", "ema9_slope_4h"])
+    df15["body_ratio_4h"] = r4h["body_ratio_4h"].values
+    df15["dir_4h"] = r4h["dir_4h"].values
+    df15["ema9_slope_4h"] = r4h["ema9_slope_4h"].values
 
     # -----------------------------------------------------------------------
     # Funding features
@@ -298,12 +309,12 @@ def build_live_features(
         return None
 
     df15 = df15_live.copy().reset_index(drop=True)
-    df15 = df4h_live.copy().reset_index(drop=True)
-    df1h = df4h_live.copy().reset_index(drop=True)
+    df1h = df1h_live.copy().reset_index(drop=True)
+    df4h = df4h_live.copy().reset_index(drop=True)
     cvd = cvd_live.copy().reset_index(drop=True) if cvd_live is not None and len(cvd_live) > 0 else pd.DataFrame()
 
     # Normalize timestamps
-    for df in [df15, df15, df1h]:
+    for df in [df15, df1h, df4h]:
         df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True).astype("datetime64[ms, UTC]")
 
     atr15 = compute_atr14(df15)
@@ -404,6 +415,29 @@ def build_live_features(
     else:
         body_ratio_1h = dir_1h = ema9_slope_4h = np.nan
 
+    # 4h features
+    if len(df4h) >= 14:
+        atr4h = compute_atr14(df4h)
+        ts_n1 = df15["timestamp"].iloc[-2] if len(df15) >= 2 else None
+        if ts_n1 is not None and not pd.isna(ts_n1):
+            mask4h = df4h["timestamp"] <= ts_n1
+            if mask4h.any():
+                idx4h = df4h[mask4h].index[-1]
+                atr4h_val = atr4h.iloc[idx4h]
+                if pd.notna(atr4h_val) and atr4h_val > 0:
+                    body_ratio_4h = (df4h["close"].iloc[idx4h] - df4h["open"].iloc[idx4h]) / atr4h_val
+                    dir_4h = np.sign(df4h["close"].iloc[idx4h] - df4h["open"].iloc[idx4h])
+                    ema9_4h = df4h["close"].ewm(span=9, adjust=False).mean()
+                    ema9_slope_4h = (ema9_4h.iloc[idx4h] - ema9_4h.iloc[idx4h - 1]) / atr4h_val if idx4h > 0 else np.nan
+                else:
+                    body_ratio_4h = dir_4h = ema9_slope_4h = np.nan
+            else:
+                body_ratio_4h = dir_4h = ema9_slope_4h = np.nan
+        else:
+            body_ratio_4h = dir_4h = ema9_slope_4h = np.nan
+    else:
+        body_ratio_4h = dir_4h = ema9_slope_4h = np.nan
+
     # Funding features
     if funding_rate_float is not None and len(funding_buffer) > 0:
         buf = list(funding_buffer)
@@ -489,7 +523,7 @@ def build_live_features(
         lower_wick_n1, lower_wick_n2,
         vol_ratio_n1, vol_ratio_n2,
         body_ratio_1h, dir_1h, vol_ratio_15m,
-        body_ratio_1h, dir_1h, ema9_slope_4h,
+        body_ratio_4h, dir_4h, ema9_slope_4h,
         fr, funding_zscore,
         delta_ratio, cvd_delta, cvd_5, cvd_20, cvd_trend,
         hour_utc, dow, atr_percentile_24h, vol_regime,
