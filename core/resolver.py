@@ -1,7 +1,7 @@
-"""Coinbase candle resolver — determines 5-min slot winner (Up/Down) from BTC-USD candle data.
+"""Coinbase candle resolver — determines 15-min slot winner (Up/Down) from BTC-USD candle data.
 
 Instead of polling the Gamma API for market resolution, this module fetches
-the 5-minute candle from Coinbase covering the slot window and compares
+the 15-minute candle from Coinbase covering the slot window and compares
 close vs open:
   - close >= open  ->  winner = "Up"
   - close <  open  ->  winner = "Down"
@@ -35,14 +35,14 @@ RETRY_INTERVAL = 10   # seconds between retries
 def _extract_slot_start_ts(slug: str) -> int:
     """Extract the slot-start unix timestamp from a slug.
 
-    Slug format: "btc-updown-5m-{unix_ts}" (may have more segments).
+    Slug format: "btc-updown-15m-{unix_ts}" (may have more segments).
     Always splits from the right to handle any prefix safely.
     """
     return int(slug.rsplit("-", 1)[-1])
 
 
 async def _fetch_candle(slot_start_ts: int) -> tuple[float, float] | None:
-    """Fetch the 5-min candle for *slot_start_ts* from Coinbase.
+    """Fetch the 15-min candle for *slot_start_ts* from Coinbase.
 
     We request a window slightly wider than one candle to ensure Coinbase
     includes the target candle, then search for the exact timestamp match.
@@ -51,12 +51,12 @@ async def _fetch_candle(slot_start_ts: int) -> tuple[float, float] | None:
     """
     # Request a window that comfortably includes our target candle.
     # Coinbase can return candles that precede the start param, so we
-    # ask for [slot_start - 300, slot_start + 600) to be safe, then
+    # ask for [slot_start - 900, slot_start + 1800) to be safe, then
     # filter to the exact timestamp we need.
     params = {
-        "granularity": 300,
-        "start": slot_start_ts - 300,
-        "end": slot_start_ts + 600,
+        "granularity": 900,
+        "start": slot_start_ts - 900,
+        "end": slot_start_ts + 1800,
     }
     try:
         async with httpx.AsyncClient(timeout=15, trust_env=False) as client:

@@ -12,12 +12,12 @@ Candle direction: close > open means U (up), close <= open means D (down).
 
 CANDLE TIMING SAFETY
 --------------------
-This strategy is called at T-85s (215s into a 300s slot).  At that moment the
-current 5-min candle is still open.  Coinbase's /candles endpoint returns only
-fully *closed* candles, BUT to be safe we always drop the most-recent candle
-returned by the API (it may be the still-open candle if the API races the
-clock-boundary) and work exclusively from the confirmed-closed set.
-See _fetch_candles() for the implementation detail.
+This strategy is called at T-120s (780s into a 900s 15-min slot).  At that
+moment the current 5-min candle is still open.  Coinbase's /candles endpoint
+returns only fully *closed* candles, BUT to be safe we always drop the
+most-recent candle returned by the API (it may be the still-open candle if
+the API races the clock-boundary) and work exclusively from the
+confirmed-closed set.  See _fetch_candles() for the implementation detail.
 """
 
 from __future__ import annotations
@@ -365,7 +365,7 @@ async def _fetch_candles(count: int = 15) -> list[dict[str, float]] | None:
     # Sort oldest-first (Coinbase returns newest-first).
     candles.sort(key=lambda c: c["time"])
 
-    # Drop the last candle: at T-85s the current 5-min slot is still open.
+    # Drop the last candle: at T-120s the current 15-min slot is still open.
     # The final entry from Coinbase *may* be a still-forming candle.  Removing
     # it is cheap insurance against using dirty data in the pattern.
     confirmed_closed = candles[:-1]
@@ -441,7 +441,7 @@ class PatternStrategy(BaseStrategy):
     async def check_signal(self) -> dict[str, Any] | None:
         """Generate a pattern-based signal for slot N+1.
 
-        Called at T-85s before the current slot ends.
+        Called at T-120s before the current 15-min slot ends.
 
         Steps:
           1. Fetch confirmed-closed BTC-USD 5-min candles
