@@ -5,8 +5,8 @@ sys.path.insert(0, site.getusersitepackages())
 sys.path.insert(0, '/home/nebula/nyxml15')
 from ml import data_fetcher, features as feat_eng, trainer, model_store
 
-print('Fetching 10 months of MEXC data...')
-data = data_fetcher.fetch_all(months=10)
+print('Fetching 12 months of MEXC data...')
+data = data_fetcher.fetch_all(months=12)
 print(f'15m: {len(data["df15"])}, 1h: {len(data["df1h"])}, 4h: {len(data["df4h"])}, funding: {len(data["funding"])}, cvd: {len(data["cvd"])}')
 
 print('Building features...')

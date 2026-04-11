@@ -252,10 +252,10 @@ def fetch_cvd(start_ms: int, end_ms: int) -> pd.DataFrame:
 # fetch_all — fetch last N months of all 5 sources
 # ---------------------------------------------------------------------------
 
-def fetch_all(months: int = 10) -> dict:
+def fetch_all(months: int = 12) -> dict:
     """Fetch all data sources for the last `months` months.
 
-    Uses 10 months by default for 15m markets — 15m candles have 3x fewer
+    Uses 12 months by default for 15m markets — 15m candles have 3x fewer
     rows per day than 5m candles (96/day vs 288/day), so more history is
     needed to achieve sufficient training data volume for LightGBM.
 

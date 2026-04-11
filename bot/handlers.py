@@ -1202,9 +1202,9 @@ async def _retrain_background(application, chat_id) -> None:
 
     try:
         loop = _asyncio.get_event_loop()
-        log.info("Retrain: fetching 5 months of MEXC data...")
+        log.info("Retrain: fetching 12 months of MEXC data...")
         data = await _asyncio.wait_for(
-            loop.run_in_executor(None, lambda: data_fetcher.fetch_all(months=5)),
+            loop.run_in_executor(None, lambda: data_fetcher.fetch_all(months=12)),
             timeout=1500,
         )
         log.info("Retrain: building features...")

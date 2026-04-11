@@ -796,7 +796,7 @@ def format_retrain_started() -> str:
     return (
         f"{SEP}\n"
         "<b>Retraining started...</b>\n"
-        "Fetching 5 months of MEXC data and training LightGBM.\n"
+        "Fetching 12 months of MEXC data and training LightGBM.\n"
         "This takes ~5-10 minutes. You will receive a report when done.\n"
         f"{SEP}"
     )
