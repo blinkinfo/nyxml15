@@ -3,7 +3,7 @@
 ZERO lookahead bias: all features use shift(k>=1). Target uses shift(-1) (future,
 only for training labels — never used as a feature).
 
-26 features total: candle shape (7), volume (2), 15m context (3), 1h context (3),
+26 features total: candle shape (7), volume (2), 1h context (3), 4h context (3),
 funding (2), CVD (5), time-of-day (2), volatility regime (2).
 """
 
@@ -25,8 +25,8 @@ FEATURE_COLS = [
     "upper_wick_n1", "upper_wick_n2",
     "lower_wick_n1", "lower_wick_n2",
     "volume_ratio_n1", "volume_ratio_n2",
-    "body_ratio_15m", "dir_15m", "volume_ratio_15m",
-    "body_ratio_1h", "dir_1h", "ema9_slope_1h",
+    "body_ratio_1h", "dir_1h", "volume_ratio_1h",
+    "body_ratio_4h", "dir_4h", "ema9_slope_4h",
     "funding_rate", "funding_zscore",
     "delta_ratio", "cvd_delta", "cvd_5", "cvd_20", "cvd_trend",
     "hour_utc", "dow", "atr_percentile_24h", "vol_regime",
@@ -76,7 +76,7 @@ def _asof_backward(left_ts: pd.Series, right: pd.DataFrame, right_cols: list[str
     right["timestamp"] = ts_col.astype("datetime64[ms, UTC]")
 
     # pd.merge_asof refuses NaT in the left key (raises ValueError).
-    # ts_n1 = df5["timestamp"].shift(1) always produces NaT at row 0.
+    # ts_n1 = df15["timestamp"].shift(1) always produces NaT at row 0.
     # Solution: filter those rows out, merge the valid subset, then reindex
     # back to the full 0..n-1 range — NaT positions stay NaN in output.
     valid_mask = left_df["_left_ts"].notna()
@@ -105,81 +105,81 @@ def _asof_backward(left_ts: pd.Series, right: pd.DataFrame, right_cols: list[str
 
 
 def build_features(
-    df5: pd.DataFrame,
     df15: pd.DataFrame,
     df1h: pd.DataFrame,
+    df4h: pd.DataFrame,
     funding: pd.DataFrame,
     cvd: pd.DataFrame,
 ) -> pd.DataFrame:
     """Build 26 features per BLUEPRINT sections 4-6. Returns df with FEATURE_COLS + 'target'."""
 
     # Work on copies with clean RangeIndex
-    df5 = df5.copy().reset_index(drop=True)
+    df15 = df15.copy().reset_index(drop=True)
     df15 = df15.copy().reset_index(drop=True)
     df1h = df1h.copy().reset_index(drop=True)
     funding = funding.copy().reset_index(drop=True)
     cvd = cvd.copy().reset_index(drop=True)
 
     # Sort ascending (should already be sorted, but be safe)
-    df5 = df5.sort_values("timestamp").reset_index(drop=True)
+    df15 = df15.sort_values("timestamp").reset_index(drop=True)
     df15 = df15.sort_values("timestamp").reset_index(drop=True)
     df1h = df1h.sort_values("timestamp").reset_index(drop=True)
     funding = funding.sort_values("timestamp").reset_index(drop=True)
     cvd = cvd.sort_values("timestamp").reset_index(drop=True)
 
     # Normalize all timestamps to ms UTC for consistent merging
-    for df in [df5, df15, df1h, funding, cvd]:
+    for df in [df15, df15, df1h, funding, cvd]:
         df["timestamp"] = df["timestamp"].astype("datetime64[ms, UTC]")
 
     # -----------------------------------------------------------------------
     # 5m features — all use shift(k>=1), NEVER shift(0)
     # -----------------------------------------------------------------------
-    atr5 = compute_atr14(df5)
+    atr15 = compute_atr14(df15)
 
-    df5["body_ratio_n1"] = (df5["close"].shift(1) - df5["open"].shift(1)) / atr5.shift(1)
-    df5["body_ratio_n2"] = (df5["close"].shift(2) - df5["open"].shift(2)) / atr5.shift(2)
-    df5["body_ratio_n3"] = (df5["close"].shift(3) - df5["open"].shift(3)) / atr5.shift(3)
+    df15["body_ratio_n1"] = (df15["close"].shift(1) - df15["open"].shift(1)) / atr15.shift(1)
+    df15["body_ratio_n2"] = (df15["close"].shift(2) - df15["open"].shift(2)) / atr15.shift(2)
+    df15["body_ratio_n3"] = (df15["close"].shift(3) - df15["open"].shift(3)) / atr15.shift(3)
 
-    df5["upper_wick_n1"] = (
-        df5["high"].shift(1) - df5[["open", "close"]].shift(1).max(axis=1)
-    ) / atr5.shift(1)
-    df5["upper_wick_n2"] = (
-        df5["high"].shift(2) - df5[["open", "close"]].shift(2).max(axis=1)
-    ) / atr5.shift(2)
+    df15["upper_wick_n1"] = (
+        df15["high"].shift(1) - df15[["open", "close"]].shift(1).max(axis=1)
+    ) / atr15.shift(1)
+    df15["upper_wick_n2"] = (
+        df15["high"].shift(2) - df15[["open", "close"]].shift(2).max(axis=1)
+    ) / atr15.shift(2)
 
-    df5["lower_wick_n1"] = (
-        df5[["open", "close"]].shift(1).min(axis=1) - df5["low"].shift(1)
-    ) / atr5.shift(1)
-    df5["lower_wick_n2"] = (
-        df5[["open", "close"]].shift(2).min(axis=1) - df5["low"].shift(2)
-    ) / atr5.shift(2)
+    df15["lower_wick_n1"] = (
+        df15[["open", "close"]].shift(1).min(axis=1) - df15["low"].shift(1)
+    ) / atr15.shift(1)
+    df15["lower_wick_n2"] = (
+        df15[["open", "close"]].shift(2).min(axis=1) - df15["low"].shift(2)
+    ) / atr15.shift(2)
 
     # volume_ratio_n1: N-1 volume divided by rolling mean of the 20 candles
     # ending at N-2 (i.e. vol[i-2]..vol[i-21]).
     # shift(2).rolling(20) at row i = mean of vol[i-2]..vol[i-21] — N-1 candle
     # is deliberately excluded from its own mean, matching the live formula
     # vol_series[-22:-2] and the blueprint Section 5 English spec.
-    vol_mean_n1 = df5["volume"].shift(2).rolling(20).mean()
-    df5["volume_ratio_n1"] = df5["volume"].shift(1) / vol_mean_n1
+    vol_mean_n1 = df15["volume"].shift(2).rolling(20).mean()
+    df15["volume_ratio_n1"] = df15["volume"].shift(1) / vol_mean_n1
     # volume_ratio_n2: N-2 volume divided by rolling mean of vol[i-3]..vol[i-22]
-    vol_mean_n2 = df5["volume"].shift(3).rolling(20).mean()
-    df5["volume_ratio_n2"] = df5["volume"].shift(2) / vol_mean_n2
+    vol_mean_n2 = df15["volume"].shift(3).rolling(20).mean()
+    df15["volume_ratio_n2"] = df15["volume"].shift(2) / vol_mean_n2
 
     # ts_n1 = N-1 timestamp (shift by 1 for all multi-tf merges)
-    ts_n1 = df5["timestamp"].shift(1)
+    ts_n1 = df15["timestamp"].shift(1)
 
     # -----------------------------------------------------------------------
     # 15m features — merge_asof backward on ts_n1
     # -----------------------------------------------------------------------
     atr15 = compute_atr14(df15)
-    df15["body_ratio_15m"] = (df15["close"] - df15["open"]) / atr15
-    df15["dir_15m"] = np.sign(df15["close"] - df15["open"])
-    df15["volume_ratio_15m"] = df15["volume"] / df15["volume"].rolling(20).mean()
+    df15["body_ratio_1h"] = (df15["close"] - df15["open"]) / atr15
+    df15["dir_1h"] = np.sign(df15["close"] - df15["open"])
+    df15["volume_ratio_1h"] = df15["volume"] / df15["volume"].rolling(20).mean()
 
-    r15 = _asof_backward(ts_n1, df15, ["body_ratio_15m", "dir_15m", "volume_ratio_15m"])
-    df5["body_ratio_15m"] = r15["body_ratio_15m"].values
-    df5["dir_15m"] = r15["dir_15m"].values
-    df5["volume_ratio_15m"] = r15["volume_ratio_15m"].values
+    r15 = _asof_backward(ts_n1, df15, ["body_ratio_1h", "dir_1h", "volume_ratio_1h"])
+    df15["body_ratio_1h"] = r15["body_ratio_1h"].values
+    df15["dir_1h"] = r15["dir_1h"].values
+    df15["volume_ratio_1h"] = r15["volume_ratio_1h"].values
 
     # -----------------------------------------------------------------------
     # 1h features — same merge_asof pattern
@@ -188,12 +188,12 @@ def build_features(
     df1h["body_ratio_1h"] = (df1h["close"] - df1h["open"]) / atr1h
     df1h["dir_1h"] = np.sign(df1h["close"] - df1h["open"])
     ema9 = df1h["close"].ewm(span=9, adjust=False).mean()
-    df1h["ema9_slope_1h"] = (ema9 - ema9.shift(1)) / atr1h
+    df1h["ema9_slope_4h"] = (ema9 - ema9.shift(1)) / atr1h
 
-    r1h = _asof_backward(ts_n1, df1h, ["body_ratio_1h", "dir_1h", "ema9_slope_1h"])
-    df5["body_ratio_1h"] = r1h["body_ratio_1h"].values
-    df5["dir_1h"] = r1h["dir_1h"].values
-    df5["ema9_slope_1h"] = r1h["ema9_slope_1h"].values
+    r1h = _asof_backward(ts_n1, df1h, ["body_ratio_1h", "dir_1h", "ema9_slope_4h"])
+    df15["body_ratio_1h"] = r1h["body_ratio_1h"].values
+    df15["dir_1h"] = r1h["dir_1h"].values
+    df15["ema9_slope_4h"] = r1h["ema9_slope_4h"].values
 
     # -----------------------------------------------------------------------
     # Funding features
@@ -204,13 +204,13 @@ def build_features(
     funding.loc[funding["funding_rate"].rolling(24, min_periods=2).std() == 0, "funding_zscore"] = np.nan
 
     rf = _asof_backward(ts_n1, funding, ["funding_rate", "funding_zscore"])
-    df5["funding_rate"] = rf["funding_rate"].values
-    df5["funding_zscore"] = rf["funding_zscore"].values
+    df15["funding_rate"] = rf["funding_rate"].values
+    df15["funding_zscore"] = rf["funding_zscore"].values
 
     # -----------------------------------------------------------------------
     # CVD features — merge on exact timestamp then shift(1)
     # -----------------------------------------------------------------------
-    # Normalize CVD timestamps to ms to match df5
+    # Normalize CVD timestamps to ms to match df15
     cvd["timestamp"] = cvd["timestamp"].astype("datetime64[ms, UTC]")
 
     atr_cvd = compute_atr14(cvd)
@@ -222,31 +222,31 @@ def build_features(
     cvd["cvd_20_raw"] = cvd["delta"].rolling(20).sum() / atr_cvd
     cvd["cvd_trend_raw"] = cvd["cvd_5_raw"] - cvd["cvd_20_raw"]
 
-    # Merge CVD on df5['timestamp'] directly (same 5m grid), then shift result by 1
+    # Merge CVD on df15['timestamp'] directly (same 5m grid), then shift result by 1
     cvd_cols = ["delta_ratio_raw", "cvd_delta_raw", "cvd_5_raw", "cvd_20_raw", "cvd_trend_raw"]
-    rcvd = _asof_backward(df5["timestamp"], cvd, cvd_cols)
+    rcvd = _asof_backward(df15["timestamp"], cvd, cvd_cols)
 
     # shift by 1 to prevent lookahead (use N-1 CVD value)
-    df5["delta_ratio"] = rcvd["delta_ratio_raw"].shift(1).values
-    df5["cvd_delta"] = rcvd["cvd_delta_raw"].shift(1).values
-    df5["cvd_5"] = rcvd["cvd_5_raw"].shift(1).values
-    df5["cvd_20"] = rcvd["cvd_20_raw"].shift(1).values
-    df5["cvd_trend"] = rcvd["cvd_trend_raw"].shift(1).values
+    df15["delta_ratio"] = rcvd["delta_ratio_raw"].shift(1).values
+    df15["cvd_delta"] = rcvd["cvd_delta_raw"].shift(1).values
+    df15["cvd_5"] = rcvd["cvd_5_raw"].shift(1).values
+    df15["cvd_20"] = rcvd["cvd_20_raw"].shift(1).values
+    df15["cvd_trend"] = rcvd["cvd_trend_raw"].shift(1).values
 
     # -----------------------------------------------------------------------
-    # Time-of-day features — derived from N-1 candle timestamp (ts_n1 = df5["timestamp"].shift(1))
+    # Time-of-day features — derived from N-1 candle timestamp (ts_n1 = df15["timestamp"].shift(1))
     # hour_utc: 0-23 UTC hour of the N-1 candle open
     # dow: 0=Monday .. 6=Sunday day-of-week of the N-1 candle
-    ts_n1_series = df5["timestamp"].shift(1)
-    df5["hour_utc"] = ts_n1_series.dt.hour.astype(float)
-    df5["dow"] = ts_n1_series.dt.dayofweek.astype(float)
+    ts_n1_series = df15["timestamp"].shift(1)
+    df15["hour_utc"] = ts_n1_series.dt.hour.astype(float)
+    df15["dow"] = ts_n1_series.dt.dayofweek.astype(float)
 
     # Volatility regime features — derived from ATR of the N-1 candle
-    # atr_percentile_24h: percentile rank (0.0–1.0) of atr5[i-1] within a 288-candle rolling window
-    # vol_regime: zscore of atr5[i-1] within same 288-candle rolling window (std-normalized)
+    # atr_percentile_24h: percentile rank (0.0–1.0) of atr15[i-1] within a 96-candle rolling window
+    # vol_regime: zscore of atr15[i-1] within same 96-candle rolling window (std-normalized)
     # 288 = 24 hours * 12 five-minute candles per hour
-    _ATR_WINDOW = 288
-    atr_shifted = atr5.shift(1)
+    _ATR_WINDOW = 96  # 96 × 15m = 24h rolling window (was 288 × 5m = 24h)
+    atr_shifted = atr15.shift(1)
     def _rolling_percentile(s: pd.Series, w: int) -> pd.Series:
         # min_periods=14 allows partial windows during ATR warmup rows;
         # NaNs within the window are stripped before ranking so warmup NaNs
@@ -257,23 +257,23 @@ def build_features(
                 return np.nan
             return float(np.sum(x[:-1] < x[-1])) / max(len(x) - 1, 1)
         return s.rolling(w, min_periods=14).apply(_pct, raw=True)
-    df5["atr_percentile_24h"] = _rolling_percentile(atr_shifted, _ATR_WINDOW)
+    df15["atr_percentile_24h"] = _rolling_percentile(atr_shifted, _ATR_WINDOW)
     roll = atr_shifted.rolling(_ATR_WINDOW, min_periods=14)
     atr_roll_mean = roll.mean()
     atr_roll_std  = roll.std()
-    df5["vol_regime"] = (atr_shifted - atr_roll_mean) / atr_roll_std.clip(lower=1e-10)
+    df15["vol_regime"] = (atr_shifted - atr_roll_mean) / atr_roll_std.clip(lower=1e-10)
 
     # -----------------------------------------------------------------------
     # Target: 1 if close[i+1] > close[i] (future label, NOT a feature)
     # -----------------------------------------------------------------------
-    df5["target"] = (df5["close"].shift(-1) > df5["close"]).astype(int)
+    df15["target"] = (df15["close"].shift(-1) > df15["close"]).astype(int)
 
     # -----------------------------------------------------------------------
     # Drop rows with any NaN in features or target, return feature cols + target
     # -----------------------------------------------------------------------
     all_cols = FEATURE_COLS + ["target"]
-    df_out = df5[all_cols].dropna()
-    log.info("build_features: %d rows after dropna (started with %d)", len(df_out), len(df5))
+    df_out = df15[all_cols].dropna()
+    log.info("build_features: %d rows after dropna (started with %d)", len(df_out), len(df15))
     return df_out.reset_index(drop=True)
 
 
@@ -282,9 +282,9 @@ def build_features(
 # ---------------------------------------------------------------------------
 
 def build_live_features(
-    df5_live: pd.DataFrame,
     df15_live: pd.DataFrame,
     df1h_live: pd.DataFrame,
+    df4h_live: pd.DataFrame,
     funding_rate_float: float | None,
     funding_buffer: deque,
     cvd_live: pd.DataFrame,
@@ -294,20 +294,20 @@ def build_live_features(
     Returns None if ATR warmup not satisfied (fewer than 14 candles).
     """
     # Validate ATR warmup
-    if len(df5_live) < 14:
+    if len(df15_live) < 14:
         return None
 
-    df5 = df5_live.copy().reset_index(drop=True)
     df15 = df15_live.copy().reset_index(drop=True)
-    df1h = df1h_live.copy().reset_index(drop=True)
+    df15 = df4h_live.copy().reset_index(drop=True)
+    df1h = df4h_live.copy().reset_index(drop=True)
     cvd = cvd_live.copy().reset_index(drop=True) if cvd_live is not None and len(cvd_live) > 0 else pd.DataFrame()
 
     # Normalize timestamps
-    for df in [df5, df15, df1h]:
+    for df in [df15, df15, df1h]:
         df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True).astype("datetime64[ms, UTC]")
 
-    atr5 = compute_atr14(df5)
-    if atr5.iloc[-1] is None or pd.isna(atr5.iloc[-1]):
+    atr15 = compute_atr14(df15)
+    if atr15.iloc[-1] is None or pd.isna(atr15.iloc[-1]):
         return None
 
     # 5m features using last row (index -1 = current candle N)
@@ -316,18 +316,18 @@ def build_live_features(
         idx = len(series) - 1 - k
         return series.iloc[idx] if idx >= 0 else np.nan
 
-    atr5_val = safe(atr5, 1)
+    atr15_val = safe(atr15, 1)
 
-    body_ratio_n1 = (safe(df5["close"], 1) - safe(df5["open"], 1)) / atr5_val
-    body_ratio_n2 = (safe(df5["close"], 2) - safe(df5["open"], 2)) / safe(atr5, 2)
-    body_ratio_n3 = (safe(df5["close"], 3) - safe(df5["open"], 3)) / safe(atr5, 3)
+    body_ratio_n1 = (safe(df15["close"], 1) - safe(df15["open"], 1)) / atr15_val
+    body_ratio_n2 = (safe(df15["close"], 2) - safe(df15["open"], 2)) / safe(atr15, 2)
+    body_ratio_n3 = (safe(df15["close"], 3) - safe(df15["open"], 3)) / safe(atr15, 3)
 
-    upper_wick_n1 = (safe(df5["high"], 1) - max(safe(df5["open"], 1), safe(df5["close"], 1))) / atr5_val
-    upper_wick_n2 = (safe(df5["high"], 2) - max(safe(df5["open"], 2), safe(df5["close"], 2))) / safe(atr5, 2)
-    lower_wick_n1 = (min(safe(df5["open"], 1), safe(df5["close"], 1)) - safe(df5["low"], 1)) / atr5_val
-    lower_wick_n2 = (min(safe(df5["open"], 2), safe(df5["close"], 2)) - safe(df5["low"], 2)) / safe(atr5, 2)
+    upper_wick_n1 = (safe(df15["high"], 1) - max(safe(df15["open"], 1), safe(df15["close"], 1))) / atr15_val
+    upper_wick_n2 = (safe(df15["high"], 2) - max(safe(df15["open"], 2), safe(df15["close"], 2))) / safe(atr15, 2)
+    lower_wick_n1 = (min(safe(df15["open"], 1), safe(df15["close"], 1)) - safe(df15["low"], 1)) / atr15_val
+    lower_wick_n2 = (min(safe(df15["open"], 2), safe(df15["close"], 2)) - safe(df15["low"], 2)) / safe(atr15, 2)
 
-    vol_series = df5["volume"].values
+    vol_series = df15["volume"].values
     # volume_ratio_n1: N-1 volume divided by rolling mean of 20 candles ending at N-2
     # Matches training: vol_mean = df['volume'].shift(2).rolling(20).mean()
     # which at row i gives mean of vol[i-2]..vol[i-21] — N-1 candle excluded from its own mean.
@@ -354,7 +354,7 @@ def build_live_features(
     # 15m features
     if len(df15) >= 14:
         atr15 = compute_atr14(df15)
-        ts_n1 = df5["timestamp"].iloc[-2] if len(df5) >= 2 else None
+        ts_n1 = df15["timestamp"].iloc[-2] if len(df15) >= 2 else None
         if ts_n1 is not None and not pd.isna(ts_n1):
             # Find the last 15m candle at or before ts_n1
             mask15 = df15["timestamp"] <= ts_n1
@@ -362,25 +362,25 @@ def build_live_features(
                 idx15 = df15[mask15].index[-1]
                 atr15_val = atr15.iloc[idx15]
                 if pd.notna(atr15_val) and atr15_val > 0:
-                    body_ratio_15m = (df15["close"].iloc[idx15] - df15["open"].iloc[idx15]) / atr15_val
-                    dir_15m = np.sign(df15["close"].iloc[idx15] - df15["open"].iloc[idx15])
-                    # volume_ratio_15m: matches training — rolling(20, min_periods=2).mean()
+                    body_ratio_1h = (df15["close"].iloc[idx15] - df15["open"].iloc[idx15]) / atr15_val
+                    dir_1h = np.sign(df15["close"].iloc[idx15] - df15["open"].iloc[idx15])
+                    # volume_ratio_1h: matches training — rolling(20, min_periods=2).mean()
                     vol15_rolling_mean = df15["volume"].rolling(20, min_periods=2).mean()
                     vol15_mean_val = vol15_rolling_mean.iloc[idx15]
                     vol_ratio_15m = df15["volume"].iloc[idx15] / vol15_mean_val if pd.notna(vol15_mean_val) and vol15_mean_val > 0 else np.nan
                 else:
-                    body_ratio_15m = dir_15m = vol_ratio_15m = np.nan
+                    body_ratio_1h = dir_1h = vol_ratio_15m = np.nan
             else:
-                body_ratio_15m = dir_15m = vol_ratio_15m = np.nan
+                body_ratio_1h = dir_1h = vol_ratio_15m = np.nan
         else:
-            body_ratio_15m = dir_15m = vol_ratio_15m = np.nan
+            body_ratio_1h = dir_1h = vol_ratio_15m = np.nan
     else:
-        body_ratio_15m = dir_15m = vol_ratio_15m = np.nan
+        body_ratio_1h = dir_1h = vol_ratio_15m = np.nan
 
     # 1h features
     if len(df1h) >= 14:
         atr1h = compute_atr14(df1h)
-        ts_n1 = df5["timestamp"].iloc[-2] if len(df5) >= 2 else None
+        ts_n1 = df15["timestamp"].iloc[-2] if len(df15) >= 2 else None
         if ts_n1 is not None and not pd.isna(ts_n1):
             mask1h = df1h["timestamp"] <= ts_n1
             if mask1h.any():
@@ -394,15 +394,15 @@ def build_live_features(
                     body_ratio_1h = (df1h["close"].iloc[idx1h] - df1h["open"].iloc[idx1h]) / atr1h_val
                     dir_1h = np.sign(df1h["close"].iloc[idx1h] - df1h["open"].iloc[idx1h])
                     ema9 = df1h["close"].ewm(span=9, adjust=False).mean()
-                    ema9_slope_1h = (ema9.iloc[idx1h] - ema9.iloc[idx1h - 1]) / atr1h_val if idx1h > 0 else np.nan
+                    ema9_slope_4h = (ema9.iloc[idx1h] - ema9.iloc[idx1h - 1]) / atr1h_val if idx1h > 0 else np.nan
                 else:
-                    body_ratio_1h = dir_1h = ema9_slope_1h = np.nan
+                    body_ratio_1h = dir_1h = ema9_slope_4h = np.nan
             else:
-                body_ratio_1h = dir_1h = ema9_slope_1h = np.nan
+                body_ratio_1h = dir_1h = ema9_slope_4h = np.nan
         else:
-            body_ratio_1h = dir_1h = ema9_slope_1h = np.nan
+            body_ratio_1h = dir_1h = ema9_slope_4h = np.nan
     else:
-        body_ratio_1h = dir_1h = ema9_slope_1h = np.nan
+        body_ratio_1h = dir_1h = ema9_slope_4h = np.nan
 
     # Funding features
     if funding_rate_float is not None and len(funding_buffer) > 0:
@@ -444,7 +444,7 @@ def build_live_features(
         delta_ratio = cvd_delta = cvd_5 = cvd_20 = cvd_trend = np.nan
 
     # Time-of-day features — use N-1 candle timestamp (index -2)
-    ts_n1_live = df5["timestamp"].iloc[-2] if len(df5) >= 2 else None
+    ts_n1_live = df15["timestamp"].iloc[-2] if len(df15) >= 2 else None
     if ts_n1_live is not None and not pd.isna(ts_n1_live):
         hour_utc = float(pd.Timestamp(ts_n1_live).hour)
         dow = float(pd.Timestamp(ts_n1_live).dayofweek)
@@ -452,17 +452,17 @@ def build_live_features(
         hour_utc = np.nan
         dow = np.nan
 
-    # Volatility regime features — rolling window on atr5 series
-    _ATR_WINDOW = 288
-    if len(atr5) >= 14:
-        atr5_arr = atr5.values  # full series up to and including current candle
-        atr_n1 = atr5_arr[-2] if len(atr5_arr) >= 2 else np.nan  # N-1 value
+    # Volatility regime features — rolling window on atr15 series
+    _ATR_WINDOW = 96  # 96 × 15m = 24h rolling window (was 288 × 5m = 24h)
+    if len(atr15) >= 14:
+        atr15_arr = atr15.values  # full series up to and including current candle
+        atr_n1 = atr15_arr[-2] if len(atr15_arr) >= 2 else np.nan  # N-1 value
         if pd.notna(atr_n1):
             # Window matches training: rolling(288) at the current row includes atr_n1
-            # as the last element — atr5_arr[L-289 .. L-2] in 0-based terms.
-            # Slice atr5_arr[max(0, len-289):-1] gives exactly those 288 values
-            # (or fewer near the start), with atr_n1 = atr5_arr[-2] as the last entry.
-            window_vals = atr5_arr[max(0, len(atr5_arr)-_ATR_WINDOW-1):-1]
+            # as the last element — atr15_arr[L-289 .. L-2] in 0-based terms.
+            # Slice atr15_arr[max(0, len-289):-1] gives exactly those 288 values
+            # (or fewer near the start), with atr_n1 = atr15_arr[-2] as the last entry.
+            window_vals = atr15_arr[max(0, len(atr15_arr)-_ATR_WINDOW-1):-1]
             window_vals = window_vals[~np.isnan(window_vals)]  # strip ATR warmup NaNs
             if len(window_vals) >= 14:
                 # Rank atr_n1 (last element) against all prior values in the window,
@@ -488,8 +488,8 @@ def build_live_features(
         upper_wick_n1, upper_wick_n2,
         lower_wick_n1, lower_wick_n2,
         vol_ratio_n1, vol_ratio_n2,
-        body_ratio_15m, dir_15m, vol_ratio_15m,
-        body_ratio_1h, dir_1h, ema9_slope_1h,
+        body_ratio_1h, dir_1h, vol_ratio_15m,
+        body_ratio_1h, dir_1h, ema9_slope_4h,
         fr, funding_zscore,
         delta_ratio, cvd_delta, cvd_5, cvd_20, cvd_trend,
         hour_utc, dow, atr_percentile_24h, vol_regime,

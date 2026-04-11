@@ -54,7 +54,7 @@ DB_PATH: str = os.getenv("DB_PATH", "autopoly.db")
 # Strategy
 # ---------------------------------------------------------------------------
 STRATEGY_NAME: str = os.getenv("STRATEGY_NAME", "ml")  # active strategy
-COINBASE_CANDLE_URL: str = "https://api.exchange.coinbase.com/products/BTC-USD/candles"
+
 
 # ---------------------------------------------------------------------------
 # ML Strategy
@@ -66,7 +66,7 @@ MEXC_CVD_URL: str = "https://contract.mexc.com/api/v1/contract/kline/BTC_USDT"
 # ---------------------------------------------------------------------------
 # Signal Timing
 # ---------------------------------------------------------------------------
-SIGNAL_LEAD_TIME: int = 85  # seconds before slot end to check signal
+SIGNAL_LEAD_TIME: int = 120  # seconds before slot end to check signal
 
 # ---------------------------------------------------------------------------
 # Auto-Redeem

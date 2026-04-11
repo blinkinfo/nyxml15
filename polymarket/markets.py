@@ -1,4 +1,4 @@
-"""BTC 5-min slot helpers — compute slot boundaries & fetch prices from Gamma + CLOB APIs."""
+"""BTC 15-min slot helpers — compute slot boundaries & fetch prices from Gamma + CLOB APIs."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import config as cfg
 
 log = logging.getLogger(__name__)
 
-SLOT_DURATION = 300  # 5 minutes in seconds
+SLOT_DURATION = 900  # 15 minutes in seconds
 
 
 # ---------------------------------------------------------------------------
@@ -21,7 +21,7 @@ SLOT_DURATION = 300  # 5 minutes in seconds
 # ---------------------------------------------------------------------------
 
 def _slot_start_ts(dt: datetime) -> int:
-    """Return the unix timestamp of the current 5-min slot start for *dt*."""
+    """Return the unix timestamp of the current 15-min slot start for *dt*."""
     epoch = int(dt.timestamp())
     return epoch - (epoch % SLOT_DURATION)
 
@@ -38,7 +38,7 @@ def get_current_slot_info() -> dict[str, Any]:
     end_ts = start_ts + SLOT_DURATION
     start_dt = datetime.fromtimestamp(start_ts, tz=timezone.utc)
     end_dt = datetime.fromtimestamp(end_ts, tz=timezone.utc)
-    slug = f"btc-updown-5m-{start_ts}"
+    slug = f"btc-updown-15m-{start_ts}"
     return {
         "slot_start_dt": start_dt,
         "slot_end_dt": end_dt,
@@ -58,7 +58,7 @@ def get_next_slot_info() -> dict[str, Any]:
     end_ts = start_ts + SLOT_DURATION
     start_dt = datetime.fromtimestamp(start_ts, tz=timezone.utc)
     end_dt = datetime.fromtimestamp(end_ts, tz=timezone.utc)
-    slug = f"btc-updown-5m-{start_ts}"
+    slug = f"btc-updown-15m-{start_ts}"
     return {
         "slot_start_dt": start_dt,
         "slot_end_dt": end_dt,
@@ -76,7 +76,7 @@ def slot_info_from_ts(start_ts: int) -> dict[str, Any]:
     end_ts = start_ts + SLOT_DURATION
     start_dt = datetime.fromtimestamp(start_ts, tz=timezone.utc)
     end_dt = datetime.fromtimestamp(end_ts, tz=timezone.utc)
-    slug = f"btc-updown-5m-{start_ts}"
+    slug = f"btc-updown-15m-{start_ts}"
     return {
         "slot_start_dt": start_dt,
         "slot_end_dt": end_dt,
@@ -141,7 +141,7 @@ async def get_clob_best_ask(token_id: str, client: httpx.AsyncClient) -> float |
 # ---------------------------------------------------------------------------
 
 async def get_slot_prices(slug: str) -> dict[str, Any] | None:
-    """Fetch live ask prices & token IDs for a BTC 5-min slot.
+    """Fetch live ask prices & token IDs for a BTC 15-min slot.
 
     Step 1 — Gamma API: get token IDs for Up and Down outcomes.
     Step 2 — CLOB API: get best ask price for each token (what you actually pay).

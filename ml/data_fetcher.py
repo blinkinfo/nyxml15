@@ -1,6 +1,11 @@
 """MEXC data fetcher for BTC/USDT OHLCV + CVD — BLUEPRINT sections 3.1-3.5.
 
-All data sourced from MEXC only (spot + futures). NO Binance, NO Coinbase.
+Timeframe hierarchy for 15m markets:
+  Primary (df15):  BTC/USDT:USDT 15m futures
+  Context (df1h):  BTC/USDT:USDT 1h futures
+  Macro   (df4h):  BTC/USDT:USDT 4h futures
+  CVD:             MEXC REST Min15
+  Funding:         8h (unchanged)
 """
 
 from __future__ import annotations
@@ -78,36 +83,36 @@ def _paginate_ohlcv(exchange, symbol: str, timeframe: str, start_ms: int, end_ms
 
 
 # ---------------------------------------------------------------------------
-# Section 3.1 — 5m candles (spot)
-# ---------------------------------------------------------------------------
-
-def fetch_5m(start_ms: int, end_ms: int) -> pd.DataFrame:
-    """Fetch BTC/USDT 5m spot candles from MEXC."""
-    exchange = ccxt.mexc()
-    exchange.load_markets()
-    return _paginate_ohlcv(exchange, "BTC/USDT", "5m", start_ms, end_ms)
-
-
-# ---------------------------------------------------------------------------
-# Section 3.2 — 15m candles (swap/futures)
+# Section 3.1 — 15m candles (futures)
 # ---------------------------------------------------------------------------
 
 def fetch_15m(start_ms: int, end_ms: int) -> pd.DataFrame:
-    """Fetch BTC/USDT:USDT 15m futures candles from MEXC."""
+    """Fetch BTC/USDT:USDT 15m futures candles from MEXC (primary timeframe)."""
     exchange = ccxt.mexc({"options": {"defaultType": "swap"}})
     exchange.load_markets()
     return _paginate_ohlcv(exchange, "BTC/USDT:USDT", "15m", start_ms, end_ms)
 
 
 # ---------------------------------------------------------------------------
-# Section 3.3 — 1h candles (swap/futures)
+# Section 3.2 — 1h candles (swap/futures)
 # ---------------------------------------------------------------------------
 
 def fetch_1h(start_ms: int, end_ms: int) -> pd.DataFrame:
-    """Fetch BTC/USDT:USDT 1h futures candles from MEXC."""
+    """Fetch BTC/USDT:USDT 1h futures candles from MEXC (context timeframe)."""
     exchange = ccxt.mexc({"options": {"defaultType": "swap"}})
     exchange.load_markets()
     return _paginate_ohlcv(exchange, "BTC/USDT:USDT", "1h", start_ms, end_ms)
+
+
+# ---------------------------------------------------------------------------
+# Section 3.3 — 4h candles (swap/futures)
+# ---------------------------------------------------------------------------
+
+def fetch_4h(start_ms: int, end_ms: int) -> pd.DataFrame:
+    """Fetch BTC/USDT:USDT 4h futures candles from MEXC (macro timeframe)."""
+    exchange = ccxt.mexc({"options": {"defaultType": "swap"}})
+    exchange.load_markets()
+    return _paginate_ohlcv(exchange, "BTC/USDT:USDT", "4h", start_ms, end_ms)
 
 
 # ---------------------------------------------------------------------------
@@ -168,8 +173,8 @@ def _cvd_proxy(open_: float, high: float, low: float, close: float, vol: float):
 
 def fetch_cvd(start_ms: int, end_ms: int) -> pd.DataFrame:
     """Fetch 5m CVD data directly from MEXC futures REST endpoint."""
-    # 100 candles * 5min = 500min window per request
-    window_sec = 100 * 5 * 60
+    # 100 candles * 15min = 1500min window per request
+    window_sec = 100 * 15 * 60
     start_sec = start_ms // 1000
     end_sec = end_ms // 1000
 
@@ -180,7 +185,7 @@ def fetch_cvd(start_ms: int, end_ms: int) -> pd.DataFrame:
         while cursor < end_sec:
             batch_end = min(cursor + window_sec, end_sec)
             params = {
-                "interval": "Min5",
+                "interval": "Min15",
                 "start": cursor,
                 "end": batch_end,
             }
@@ -228,7 +233,7 @@ def fetch_cvd(start_ms: int, end_ms: int) -> pd.DataFrame:
             last_time = int(times[-1]) if times else cursor
             if last_time >= end_sec or len(times) < 100:
                 break
-            cursor = last_time + 300  # next 5m window
+            cursor = last_time + 900  # next 15m window
             time.sleep(0.05)
 
     if not records:
@@ -247,10 +252,14 @@ def fetch_cvd(start_ms: int, end_ms: int) -> pd.DataFrame:
 # fetch_all — fetch last N months of all 5 sources
 # ---------------------------------------------------------------------------
 
-def fetch_all(months: int = 5) -> dict:
-    """Fetch all 5 data sources for the last `months` months.
+def fetch_all(months: int = 10) -> dict:
+    """Fetch all data sources for the last `months` months.
 
-    Returns dict with keys: df5, df15, df1h, funding, cvd
+    Uses 10 months by default for 15m markets — 15m candles have 3x fewer
+    rows per day than 5m candles (96/day vs 288/day), so more history is
+    needed to achieve sufficient training data volume for LightGBM.
+
+    Returns dict with keys: df15, df1h, df4h, funding, cvd
     """
     now = datetime.now(timezone.utc)
     start = now - timedelta(days=months * 30)
@@ -259,17 +268,17 @@ def fetch_all(months: int = 5) -> dict:
 
     log.info("fetch_all: start=%s end=%s", start.isoformat(), now.isoformat())
 
-    print(f"  Fetching 5m candles ({months} months)...")
-    df5 = fetch_5m(start_ms, end_ms)
-    print(f"  -> {len(df5)} 5m candles")
-
-    print(f"  Fetching 15m candles...")
+    print(f"  Fetching 15m candles ({months} months)...")
     df15 = fetch_15m(start_ms, end_ms)
     print(f"  -> {len(df15)} 15m candles")
 
     print(f"  Fetching 1h candles...")
     df1h = fetch_1h(start_ms, end_ms)
     print(f"  -> {len(df1h)} 1h candles")
+
+    print(f"  Fetching 4h candles...")
+    df4h = fetch_4h(start_ms, end_ms)
+    print(f"  -> {len(df4h)} 4h candles")
 
     print(f"  Fetching funding rate history...")
     funding = fetch_funding(start_ms, end_ms)
@@ -279,33 +288,33 @@ def fetch_all(months: int = 5) -> dict:
     cvd = fetch_cvd(start_ms, end_ms)
     print(f"  -> {len(cvd)} CVD candles")
 
-    return {"df5": df5, "df15": df15, "df1h": df1h, "funding": funding, "cvd": cvd}
+    return {"df15": df15, "df1h": df1h, "df4h": df4h, "funding": funding, "cvd": cvd}
 
 
 # ---------------------------------------------------------------------------
 # Live fetchers (for MLStrategy real-time inference)
 # ---------------------------------------------------------------------------
 
-def fetch_live_5m(limit: int = 50) -> pd.DataFrame:
-    """Fetch last `limit` 5m candles from MEXC spot."""
-    exchange = ccxt.mexc()
-    ohlcv = exchange.fetch_ohlcv("BTC/USDT", timeframe="5m", limit=limit)
-    df = _ohlcv_to_df(ohlcv)
-    return df.sort_values("timestamp").reset_index(drop=True)
-
-
-def fetch_live_15m(limit: int = 30) -> pd.DataFrame:
-    """Fetch last `limit` 15m candles from MEXC futures."""
+def fetch_live_15m(limit: int = 50) -> pd.DataFrame:
+    """Fetch last `limit` 15m futures candles from MEXC (primary timeframe for live inference)."""
     exchange = ccxt.mexc({"options": {"defaultType": "swap"}})
     ohlcv = exchange.fetch_ohlcv("BTC/USDT:USDT", timeframe="15m", limit=limit)
     df = _ohlcv_to_df(ohlcv)
     return df.sort_values("timestamp").reset_index(drop=True)
 
 
-def fetch_live_1h(limit: int = 20) -> pd.DataFrame:
-    """Fetch last `limit` 1h candles from MEXC futures."""
+def fetch_live_1h(limit: int = 30) -> pd.DataFrame:
+    """Fetch last `limit` 1h futures candles from MEXC (context timeframe for live inference)."""
     exchange = ccxt.mexc({"options": {"defaultType": "swap"}})
     ohlcv = exchange.fetch_ohlcv("BTC/USDT:USDT", timeframe="1h", limit=limit)
+    df = _ohlcv_to_df(ohlcv)
+    return df.sort_values("timestamp").reset_index(drop=True)
+
+
+def fetch_live_4h(limit: int = 20) -> pd.DataFrame:
+    """Fetch last `limit` 4h futures candles from MEXC (macro timeframe for live inference)."""
+    exchange = ccxt.mexc({"options": {"defaultType": "swap"}})
+    ohlcv = exchange.fetch_ohlcv("BTC/USDT:USDT", timeframe="4h", limit=limit)
     df = _ohlcv_to_df(ohlcv)
     return df.sort_values("timestamp").reset_index(drop=True)
 
@@ -347,12 +356,12 @@ def fetch_live_funding_history(n_periods: int = 24) -> list[float]:
 
 
 def fetch_live_cvd(n_candles: int = 25) -> pd.DataFrame:
-    """Fetch last `n_candles` 5m candles from MEXC futures REST and compute CVD proxy."""
+    """Fetch last `n_candles` 15m candles from MEXC futures REST and compute CVD proxy."""
     end_sec = int(time.time())
-    # Fetch a bit more to ensure we get n_candles
-    start_sec = end_sec - (n_candles + 10) * 300
+    # Fetch a bit more to ensure we get n_candles (15m = 900s each)
+    start_sec = end_sec - (n_candles + 10) * 900
     params = {
-        "interval": "Min5",
+        "interval": "Min15",
         "start": start_sec,
         "end": end_sec,
     }

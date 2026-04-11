@@ -1,4 +1,4 @@
-"""ML strategy using a trained LightGBM model for BTC/USDT 5-min binary prediction.
+"""ML strategy using a trained LightGBM model for BTC/USDT 15-min binary prediction.
 
 Returns the IDENTICAL signal dict schema as PatternStrategy.
 Uses get_next_slot_info() + get_slot_prices() exactly as PatternStrategy does.
@@ -163,7 +163,7 @@ class MLStrategy(BaseStrategy):
     async def check_signal(self) -> dict[str, Any] | None:
         """Generate an ML-based signal for slot N+1.
 
-        Called at T-85s before the current slot ends.
+        Called at T-120s before the current slot ends.
 
         Returns the same signal dict schema as PatternStrategy:
           - skipped=True dict when no trade (below threshold or data issues)
@@ -201,10 +201,10 @@ class MLStrategy(BaseStrategy):
         try:
             # Fetch live data in parallel using executor (blocking ccxt calls)
             loop = asyncio.get_running_loop()
-            df5, df15, df1h, funding_rate, cvd_live = await asyncio.gather(
-                loop.run_in_executor(None, lambda: data_fetcher.fetch_live_5m(50)),
-                loop.run_in_executor(None, lambda: data_fetcher.fetch_live_15m(30)),
-                loop.run_in_executor(None, lambda: data_fetcher.fetch_live_1h(20)),
+            df15, df1h, df4h, funding_rate, cvd_live = await asyncio.gather(
+                loop.run_in_executor(None, lambda: data_fetcher.fetch_live_15m(50)),
+                loop.run_in_executor(None, lambda: data_fetcher.fetch_live_1h(30)),
+                loop.run_in_executor(None, lambda: data_fetcher.fetch_live_4h(20)),
                 loop.run_in_executor(None, data_fetcher.fetch_live_funding),
                 loop.run_in_executor(None, lambda: data_fetcher.fetch_live_cvd(25)),
             )
@@ -215,7 +215,7 @@ class MLStrategy(BaseStrategy):
 
             # Build feature row
             feature_row = feat_eng.build_live_features(
-                df5, df15, df1h, funding_rate, self._funding_buffer, cvd_live
+                df15, df1h, df4h, funding_rate, self._funding_buffer, cvd_live
             )
             if feature_row is None:
                 log.warning("MLStrategy: insufficient data for features, skipping")

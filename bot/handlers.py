@@ -113,7 +113,7 @@ async def _safe_edit(query, text, reply_markup=None, parse_mode="HTML"):
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     text = (
         "\U0001f916 <b>Welcome to AutoPoly!</b>\n\n"
-        "BTC Up/Down 5-min trading bot for Polymarket.\n"
+        "BTC Up/Down 15-min trading bot for Polymarket.\n"
         "Select an option below:"
     )
     await update.message.reply_text(text, reply_markup=main_menu(), parse_mode="HTML")

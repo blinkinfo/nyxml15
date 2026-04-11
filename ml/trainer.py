@@ -39,7 +39,7 @@ LGBM_PARAMS = {
     "learning_rate": 0.05,
     "num_leaves": 63,
     "max_depth": -1,
-    "min_child_samples": 50,
+    "min_child_samples": 20,  # reduced from 50 for 15m data (3x fewer rows/day than 5m)
     "feature_fraction": 0.8,
     "bagging_fraction": 0.8,
     "bagging_freq": 5,
@@ -84,7 +84,7 @@ def sweep_threshold(
       (best_threshold, best_wr, trades_per_day)
       trades_per_day = trades / (len(probs) * 5 / 1440)
     """
-    periods_per_day = 1440 / 5  # 5-min candles per day
+    periods_per_day = 96  # 1440 / 15 — 15m candles
 
     best_threshold = lo
     best_wr = 0.0
@@ -100,7 +100,7 @@ def sweep_threshold(
         trades = int(mask.sum())
         if trades > 0:
             wr = float(y_true[mask].mean())
-            tpd = trades / (len(probs) * 5 / 1440)
+            tpd = trades / (len(probs) * 15 / 1440)
             if wr >= 0.59:
                 candidates_above.append((thresh, wr, trades, tpd))
         thresh = round(thresh + step, 4)
@@ -129,7 +129,7 @@ def sweep_threshold(
             trades = int(mask.sum())
             if trades > 0:
                 wr = float(y_true[mask].mean())
-                tpd = trades / (len(probs) * 5 / 1440)
+                tpd = trades / (len(probs) * 15 / 1440)
                 if wr > best_wr_val or (wr == best_wr_val and trades > best_trades):
                     best_wr_val = wr
                     best_threshold = thresh

@@ -1,4 +1,4 @@
-"""APScheduler loop — syncs to 5-min slot boundaries, fires signals, trades, resolves, redeems."""
+"""APScheduler loop — syncs to 15-min slot boundaries, fires signals, trades, resolves, redeems."""
 
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ _poly_client = None
 def _next_check_time() -> datetime:
     """Calculate the next T-85s check time (slot_end - SIGNAL_LEAD_TIME).
 
-    Slots align to :00, :05, :10 ... :55 of each hour.
-    T-85s = slot_end - 85 seconds = slot_start + 300 - 85 = slot_start + 215 seconds.
+    Slots align to :00, :15, :30, :45 of each hour.
+    T-120s = slot_end - SIGNAL_LEAD_TIME = slot_start + 900 - 120 = slot_start + 780 seconds.
     """
     now = datetime.now(timezone.utc)
     epoch = int(now.timestamp())
@@ -420,7 +420,7 @@ async def _check_and_trade() -> None:
             side = "Down" if side == "Up" else "Up"
             entry_price, opposite_price = opposite_price, entry_price
             token_id = signal.get("opposite_token_id", token_id)
-        slug = signal.get("slot_n1_slug", f"btc-updown-5m-{slot_ts}")
+        slug = signal.get("slot_n1_slug", f"btc-updown-15m-{slot_ts}")
 
         signal_id = await queries.insert_signal(
             slot_start=slot_start_full,
@@ -684,7 +684,7 @@ async def recover_unresolved() -> None:
     else:
         log.info("Recovering %d unresolved signal(s)...", len(signals))
         for sig in signals:
-            slug = f"btc-updown-5m-{sig['slot_timestamp']}"
+            slug = f"btc-updown-15m-{sig['slot_timestamp']}"
             trade = await queries.get_trade_by_signal(sig["id"])
             trade_id = trade["id"] if trade else None
             amount_usdc = trade["amount_usdc"] if trade else None
@@ -727,11 +727,11 @@ def start_scheduler(tg_app, poly_client) -> AsyncIOScheduler:
     SCHEDULER = AsyncIOScheduler(timezone="UTC")
     SCHEDULER.start()
 
-    # Reconciler: retry pending slots every 5 minutes
+    # Reconciler: retry pending slots every 15 minutes
     SCHEDULER.add_job(
         _reconcile_pending,
         trigger="interval",
-        minutes=5,
+        minutes=15,
         id="reconcile_pending",
         replace_existing=True,
     )
