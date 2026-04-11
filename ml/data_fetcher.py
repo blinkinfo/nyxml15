@@ -22,6 +22,7 @@ import pandas as pd
 log = logging.getLogger(__name__)
 
 MEXC_CVD_URL = "https://contract.mexc.com/api/v1/contract/kline/BTC_USDT"
+MEXC_FUNDING_URL = "https://contract.mexc.com/api/v1/contract/funding_rate/history"
 
 
 # ---------------------------------------------------------------------------
@@ -120,61 +121,72 @@ def fetch_4h(start_ms: int, end_ms: int) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 def fetch_funding(start_ms: int, end_ms: int) -> pd.DataFrame:
-    """Fetch BTC/USDT:USDT funding rate history from MEXC.
+    """Fetch BTC/USDT funding rate history via MEXC futures REST API.
 
-    Important: MEXC funding is 8-hourly, so a 100-record page only covers about
-    33 days. Some venues return partial pages even when older history exists, so
-    we must paginate by advancing the cursor until we actually cover the
-    requested end of the time range rather than assuming len(batch) < limit
-    means end-of-history.
+    Uses the direct REST endpoint (NOT ccxt) which reliably returns full
+    history. The endpoint returns records newest-first, paginated by page_num.
+    We walk pages from 1 upward, collecting records within [start_ms, end_ms),
+    and stop once the oldest record on a page predates start_ms.
+
+    Endpoint: GET /api/v1/contract/funding_rate/history
+    Params:   symbol=BTC_USDT, page_num=N, page_size=100
+    Response: resultList[{symbol, fundingRate, settleTime (ms), collectCycle}]
+              sorted newest-first within each page.
     """
-    exchange = ccxt.mexc({"options": {"defaultType": "swap"}})
-    exchange.load_markets()
-
     records = []
-    since = start_ms
-    limit = 100
-    stagnant_pages = 0
+    page_num = 1
+    page_size = 100
 
-    while since < end_ms:
-        try:
-            batch = exchange.fetch_funding_rate_history("BTC/USDT:USDT", since=since, limit=limit)
-        except Exception as e:
-            log.warning("fetch_funding_rate_history error since=%d: %s", since, e)
-            break
-        if not batch:
-            break
-
-        page_rows = 0
-        page_max_ts = None
-        for r in batch:
-            ts = r.get("timestamp")
-            rate = r.get("fundingRate")
-            if ts is None or rate is None:
-                continue
-            page_max_ts = ts if page_max_ts is None else max(page_max_ts, ts)
-            if ts < end_ms:
-                records.append({
-                    "timestamp": pd.Timestamp(ts, unit="ms", tz="UTC"),
-                    "funding_rate": float(rate),
-                })
-                page_rows += 1
-
-        if page_max_ts is None:
-            break
-        if page_max_ts >= end_ms:
-            break
-
-        next_since = page_max_ts + 1
-        if next_since <= since:
-            stagnant_pages += 1
-            if stagnant_pages >= 2:
-                log.warning("fetch_funding: pagination stalled at since=%d", since)
+    with httpx.Client(timeout=30, headers={"User-Agent": "Mozilla/5.0"}) as client:
+        while True:
+            params = {
+                "symbol": "BTC_USDT",
+                "page_num": page_num,
+                "page_size": page_size,
+            }
+            try:
+                resp = client.get(MEXC_FUNDING_URL, params=params)
+                resp.raise_for_status()
+                data = resp.json()
+            except Exception as e:
+                log.warning("fetch_funding REST error page=%d: %s", page_num, e)
                 break
-        else:
-            stagnant_pages = 0
-        since = next_since
-        time.sleep(0.1)
+
+            if not data.get("success"):
+                log.warning("fetch_funding REST non-success page=%d: %s", page_num, data)
+                break
+
+            result_list = data.get("data", {}).get("resultList", [])
+            total_page = data.get("data", {}).get("totalPage", 1)
+
+            if not result_list:
+                break
+
+            oldest_ts_on_page = None
+            for r in result_list:
+                ts = r.get("settleTime")
+                rate = r.get("fundingRate")
+                if ts is None or rate is None:
+                    continue
+                if oldest_ts_on_page is None or ts < oldest_ts_on_page:
+                    oldest_ts_on_page = ts
+                # Only collect records within the requested window
+                if start_ms <= ts < end_ms:
+                    records.append({
+                        "timestamp": pd.Timestamp(ts, unit="ms", tz="UTC"),
+                        "funding_rate": float(rate),
+                    })
+
+            # Stop if we've gone past the start of the requested range
+            if oldest_ts_on_page is not None and oldest_ts_on_page < start_ms:
+                break
+
+            # Stop if we've reached the last page
+            if page_num >= total_page:
+                break
+
+            page_num += 1
+            time.sleep(0.05)
 
     if not records:
         return pd.DataFrame(columns=["timestamp", "funding_rate"])
@@ -314,20 +326,6 @@ def fetch_all(months: int = 12) -> dict:
     print(f"  Fetching funding rate history...")
     funding = fetch_funding(start_ms, end_ms)
     print(f"  -> {len(funding)} funding records")
-    requested_span_ms = max(end_ms - start_ms, 1)
-    if funding.empty:
-        funding_coverage_ratio = 0.0
-    else:
-        funding_span_ms = int((funding["timestamp"].iloc[-1] - funding["timestamp"].iloc[0]).total_seconds() * 1000)
-        funding_coverage_ratio = funding_span_ms / requested_span_ms
-    funding_coverage_insufficient = funding_coverage_ratio < 0.5
-    if funding_coverage_insufficient:
-        log.warning(
-            "fetch_all: funding coverage is shallow for requested range "
-            "(records=%d, coverage_ratio=%.3f); treating funding as unavailable for training",
-            len(funding), funding_coverage_ratio,
-        )
-        funding = pd.DataFrame(columns=["timestamp", "funding_rate"])
 
     print(f"  Fetching CVD data...")
     cvd = fetch_cvd(start_ms, end_ms)
