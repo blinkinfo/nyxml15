@@ -90,6 +90,26 @@ def _uptime() -> str:
     return f"{minutes}m"
 
 
+def _settings_summary_text(
+    autotrade: bool,
+    trade_mode: str,
+    trade_amount: float,
+    trade_pct: float,
+    demo_trade: bool,
+    auto_redeem: bool,
+    invert_trades: bool,
+) -> str:
+    mode_summary = f"{trade_pct:.1f}%" if trade_mode == "pct" else f"${trade_amount:.2f}"
+    return (
+        "⚙️ <b>SETTINGS</b>\n"
+        f"• AutoTrade: {'ON' if autotrade else 'OFF'}\n"
+        f"• Auto-Redeem: {'ON' if auto_redeem else 'OFF'}\n"
+        f"• Mode: {'PCT' if trade_mode == 'pct' else 'FIXED'} {mode_summary}\n"
+        f"• Demo: {'ON' if demo_trade else 'OFF'}\n"
+        f"• Invert Trades: {'ON' if invert_trades else 'OFF'}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Safe edit helper — silently ignores 'Message is not modified' errors
 # ---------------------------------------------------------------------------
@@ -112,9 +132,9 @@ async def _safe_edit(query, text, reply_markup=None, parse_mode="HTML"):
 @auth_check
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     text = (
-        "\U0001f916 <b>Welcome to AutoPoly!</b>\n\n"
-        "BTC Up/Down 15-min trading bot for Polymarket.\n"
-        "Select an option below:"
+        "🤖 <b>Welcome to AutoPoly</b> • LIVE\n\n"
+        "BTC Up/Down <b>5-minute</b> trading bot for Polymarket.\n"
+        "Choose a workspace below:"
     )
     await update.message.reply_text(text, reply_markup=main_menu(), parse_mode="HTML")
 
@@ -230,12 +250,8 @@ async def cmd_settings(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     demo_trade = await queries.is_demo_trade_enabled()
     demo_bankroll = await queries.get_demo_bankroll()
     invert_trades = await queries.is_invert_trades_enabled()
-    at_text = "ON" if autotrade else "OFF"
-    mode_summary = f"{trade_pct:.1f}%" if trade_mode == "pct" else f"${trade_amount:.2f}"
-    dt_text = "ON" if demo_trade else "OFF"
-    text = (
-        f"\u2699\ufe0f <b>Settings</b>\n"
-        f"AutoTrade: {at_text}  |  Mode: {mode_summary}  |  Demo: {dt_text}"
+    text = _settings_summary_text(
+        autotrade, trade_mode, trade_amount, trade_pct, demo_trade, auto_redeem, invert_trades
     )
     kb = settings_keyboard(autotrade, trade_amount, auto_redeem, demo_trade, demo_bankroll, trade_mode, trade_pct, invert_trades)
     if update.callback_query:
@@ -428,7 +444,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if data == "cmd_menu":
         await query.answer()
-        text = "\U0001f916 <b>AutoPoly Menu</b>\n\nSelect an option:"
+        text = "🤖 <b>AUTOPOLY MENU</b>\nChoose a workspace:"
         await _safe_edit(query, text, reply_markup=main_menu())
 
     elif data == "cmd_status":
@@ -837,7 +853,9 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         invert_trades = await queries.is_invert_trades_enabled()
         kb = settings_keyboard(autotrade, trade_amount, auto_redeem, demo_trade, demo_bankroll, trade_mode, pct, invert_trades)
         await update.message.reply_text(
-            f"\u2699\ufe0f <b>Settings</b>\nAutoTrade: {'ON' if autotrade else 'OFF'}  |  Mode: {'PCT' if trade_mode == 'pct' else 'FIXED'} {pct}%  |  Demo: {'ON' if demo_trade else 'OFF'}",
+            _settings_summary_text(
+                autotrade, trade_mode, trade_amount, pct, demo_trade, auto_redeem, invert_trades
+            ),
             reply_markup=kb,
             parse_mode="HTML",
         )
@@ -871,9 +889,10 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         trade_amount = await queries.get_trade_amount()
         invert_trades = await queries.is_invert_trades_enabled()
         kb = settings_keyboard(autotrade, trade_amount, auto_redeem, demo_trade, amount, trade_mode, trade_pct, invert_trades)
-        mode_summary = f"{trade_pct:.1f}%" if trade_mode == "pct" else f"${trade_amount:.2f}"
         await update.message.reply_text(
-            f"\u2699\ufe0f <b>Settings</b>\nAutoTrade: {'ON' if autotrade else 'OFF'}  |  Mode: {mode_summary}  |  Demo: {'ON' if demo_trade else 'OFF'}",
+            _settings_summary_text(
+                autotrade, trade_mode, trade_amount, trade_pct, demo_trade, auto_redeem, invert_trades
+            ),
             reply_markup=kb,
             parse_mode="HTML",
         )
@@ -953,10 +972,11 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     demo_trade = await queries.is_demo_trade_enabled()
     demo_bankroll = await queries.get_demo_bankroll()
     invert_trades = await queries.is_invert_trades_enabled()
-    mode_summary = f"{trade_pct:.1f}%" if trade_mode == "pct" else f"${amount:.2f}"
     kb = settings_keyboard(autotrade, amount, auto_redeem, demo_trade, demo_bankroll, trade_mode, trade_pct, invert_trades)
     await update.message.reply_text(
-        f"\u2699\ufe0f <b>Settings</b>\nAutoTrade: {'ON' if autotrade else 'OFF'}  |  Mode: {mode_summary}  |  Demo: {'ON' if demo_trade else 'OFF'}",
+        _settings_summary_text(
+            autotrade, trade_mode, amount, trade_pct, demo_trade, auto_redeem, invert_trades
+        ),
         reply_markup=kb,
         parse_mode="HTML",
     )
