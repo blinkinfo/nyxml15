@@ -22,8 +22,8 @@ def _filter_btn(label: str, callback_data: str, active: str) -> InlineKeyboardBu
 def main_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("\U0001f4ca Status", callback_data="cmd_status"),
-            InlineKeyboardButton("\U0001f4e1 Signals", callback_data="cmd_signals"),
+            InlineKeyboardButton("\U0001f4ca Overview", callback_data="cmd_status"),
+            InlineKeyboardButton("\U0001f3af Signals", callback_data="cmd_signals"),
         ],
         [
             InlineKeyboardButton("\U0001f4b9 Trades", callback_data="cmd_trades"),
@@ -34,15 +34,12 @@ def main_menu() -> InlineKeyboardMarkup:
             InlineKeyboardButton("\U0001f4dc Redemptions", callback_data="cmd_redemptions"),
         ],
         [
-            InlineKeyboardButton("\u2699\ufe0f Settings", callback_data="cmd_settings"),
+            InlineKeyboardButton("\U0001f916 ML Model", callback_data="cmd_ml"),
             InlineKeyboardButton("\U0001f9ea Demo", callback_data="cmd_demo"),
         ],
         [
-            InlineKeyboardButton("\U0001f916 ML Model", callback_data="cmd_ml"),
-        ],
-        [
+            InlineKeyboardButton("\u2699\ufe0f Settings", callback_data="cmd_settings"),
             InlineKeyboardButton("\u2753 Help", callback_data="cmd_help"),
-            InlineKeyboardButton("\U0001f3e0 Home", callback_data="cmd_menu"),
         ],
     ])
 
@@ -94,7 +91,7 @@ def settings_keyboard(
             InlineKeyboardButton(db_label, callback_data="set_demo_bankroll"),
         ],
         # Destructive action — full-width, alone
-        [InlineKeyboardButton("\U0001f504 Reset Bankroll", callback_data="reset_demo_bankroll")],
+        [InlineKeyboardButton("\u26a0\ufe0f Reset Bankroll", callback_data="reset_demo_bankroll")],
         # Invert Trades
         [InlineKeyboardButton(
             f"\U0001f504 Invert Trades: {'ON' if invert_trades_on else 'OFF'}",
